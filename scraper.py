@@ -86,13 +86,15 @@ def read_courses(sending, courses):
         elif node.has("attribute"):
             # Every course in this one agreement belongs
             # to the selected community college.
-            same_college_rule = (
-                r"Complete entire sequence at same institution"
-                r"(?: prior to transfer)?\.?"
+            allowed_attributes = (
+                r"(?:Complete entire sequence at same institution"
+                r"(?: prior to transfer)?"
+                r"|Must complete an additional university course "
+                r"after transfer to satisfy this requirement)\.?"
             )
 
             if not re.fullmatch(
-                same_college_rule,
+                allowed_attributes,
                 node.text,
                 re.I
             ):
@@ -211,8 +213,8 @@ def read_agreement(html):
 
     courses = {}
     requirements = []
-    reviews = []
-    skipped = []
+    need_review = []
+    strongly_recommended = []
 
     area = "Unclassified"
 
@@ -238,15 +240,14 @@ def read_agreement(html):
 
         # Keep recommendations separate from requirements.
         if "RECOMMEND" in area.upper():
-            skipped.append(label)
-            continue
-
-        if "REQUIRED" not in area.upper():
-            reviews.append(
+            target = strongly_recommended
+        elif "REQUIRED" in area.upper():
+            target = requirements
+        else:
+            need_review.append(
                 f"{label}: check whether this group is required."
             )
             continue
-        
 
         try:
             choose_one = re.fullmatch(
@@ -360,7 +361,7 @@ def read_agreement(html):
                         for option in row["options"]
                     )
 
-                    requirements.append({
+                    target.append({
                         "label": (
                             section_name
                             + ": choose one complete option"
@@ -376,7 +377,7 @@ def read_agreement(html):
                     # Every row in this section is required.
                     # Each row may still contain OR choices.
                     for row in rows:
-                        requirements.append({
+                        target.append({
                             "label": (
                                 section_name
                                 + ": "
@@ -398,14 +399,14 @@ def read_agreement(html):
                 )
 
         except ReviewNeeded as error:
-            reviews.append(f"{label}: {error}")
+            need_review.append(f"{label}: {error}")
 
-    if not requirements and not reviews:
-        reviews.append(
+    if not requirements and not need_review:
+        need_review.append(
             "No recognized required course groups were found."
         )
 
-    return courses, requirements, reviews, skipped
+    return courses, requirements, need_review, strongly_recommended    
 
 
 # --------------------------------------------------

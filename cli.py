@@ -2,42 +2,36 @@ from urllib.parse import urlparse
 from scraper import ReviewNeeded, complete_plans, read_agreement
 
 
-def show_results(
+def show_group(
+    title,
+    group_requirements,
     courses,
-    requirements,
-    reviews,
-    skipped,
-    ask=input
+    ask=input,
+    skip_unarticulated=False
 ):
-    print(
-        "\nSCOPE: recognized required course groups "
-        "in this agreement."
-    )
-    print(
-        "Admission prose, prerequisites, grades, "
-        "and deadlines still need checking."
-    )
+    active = []
 
-    if reviews:
-        print(
-            "\nNEEDS REVIEW — "
-            "no complete suggested plan was produced:"
-        )
-
-        for issue in reviews:
-            print("-", issue)
-
-        return
-
-    for requirement in requirements:
+    for requirement in group_requirements:
         if not requirement["options"]:
+            if skip_unarticulated:
+                print(
+                    "\nNO CC PATH (skipped):",
+                    requirement["label"]
+                )
+                continue
+
             print(
                 "\nNO COMPLETE CC PATH:",
                 requirement["label"]
             )
-            return
+            return None
 
-    plans = complete_plans(requirements)
+        active.append(requirement)
+
+    if not active:
+        return []
+
+    plans = complete_plans(active)
 
     # A course is unavoidable if it appears
     # in every valid complete plan.
@@ -45,10 +39,7 @@ def show_results(
         *(set(plan) for plan in plans)
     )
 
-    print(
-        "\nCOURSES YOU MUST TAKE "
-        "(within these modeled requirements)"
-    )
+    print(f"\n{title}")
 
     if not mandatory:
         print(
@@ -59,23 +50,16 @@ def show_results(
     for i, code in enumerate(sorted(mandatory), 1):
         print(f"{i}. {code} — {courses[code]}")
 
+    choices = [
+        requirement
+        for requirement in active
+        if len(requirement["options"]) > 1
+    ]
 
-    # add here, courses in strongly recomended
+    if choices:
+        print("\nYOUR CHOICES")
 
-    if skipped:
-        print("\nSTRONGLY RECOMMENDED COURSES")
-     
-    for i, code in enumerate(skipped):
-        print(f"{i}. {code} — {courses[code]}")
-
-
-    print("\nYOUR CHOICES")
-
-
-    for requirement in requirements:
-        if len(requirement["options"]) <= 1:
-            continue
-
+    for requirement in choices:
         print("\n" + requirement["label"])
         print(
             "Instruction:",
@@ -129,8 +113,64 @@ def show_results(
                 "listed option numbers."
             )
 
-    # Recalculate after applying the student's choices.
-    plans = complete_plans(requirements)
+    return active
+
+
+def show_results(
+    courses,
+    requirements,
+    reviews,
+    strongly_recommended,
+    ask=input
+):
+    print(
+        "\nSCOPE: recognized required course groups "
+        "in this agreement."
+    )
+    print(
+        "Admission prose, prerequisites, grades, "
+        "and deadlines still need checking."
+    )
+
+    if reviews:
+        print("\nNEEDS REVIEW:")
+
+        for issue in reviews:
+            print("-", issue)
+
+        if not requirements and not strongly_recommended:
+            return
+
+    combined = []
+
+    if requirements:
+        active_required = show_group(
+            "COURSES YOU MUST TAKE "
+            "(within these modeled requirements)",
+            requirements,
+            courses,
+            ask=ask
+        )
+        if active_required is None:
+            return
+        combined.extend(active_required)
+
+    if strongly_recommended:
+        active_recommended = show_group(
+            "STRONGLY RECOMMENDED COURSES",
+            strongly_recommended,
+            courses,
+            ask=ask,
+            skip_unarticulated=True
+        )
+        if active_recommended:
+            combined.extend(active_recommended)
+
+    if not combined:
+        return
+
+    # Recalculate once at the end after applying all choices.
+    plans = complete_plans(combined)
 
     minimum = min(len(plan) for plan in plans)
 
@@ -217,13 +257,13 @@ def main():
 
             result = read_agreement(page.content())
 
-            courses, requirements, reviews, skipped = result
+            courses, requirements, reviews, strongly_recommended = result
 
             show_results(
                 courses,
                 requirements,
                 reviews,
-                skipped
+                strongly_recommended
             )
 
             input(
